@@ -1,4 +1,4 @@
-"""Clean Shelf Flow Rider: deterministic Pump.fun paper-trading bot.
+"""Clean Breakout Flow Rider: deterministic Pump.fun paper-trading bot.
 
 Fresh strategy (arm A). Idea: only ride coins whose bonding curve already
 holds real SOL and whose recent order flow is broad (many distinct buyers,
@@ -9,11 +9,14 @@ can carry a meaningful stake while mid-curve coins are traded smaller,
 which also keeps the round-trip count up for the 20-coin minimum bar.
 
 Tiers (180s flow/momentum, real reserves R):
-  V  vertical breakout: R>=14 SOL, price +75% in 180s on >=6 SOL net
-     inflow from >=5 buyers; stake up to the 1%-of-reserve cap.
-  V2 slower breakout: +45% on >=10 SOL net inflow, smaller stake.
-  F  filler: 0.015 SOL on ordinary strong-flow coins (R>=6) only until
-     28 distinct coins are traded, so the 20-coin bar is met cheaply
+  V  clean vertical breakout near graduation: R>=35 SOL, price +20%
+     in 180s on >=8 SOL net inflow, buy share >=0.95 over 600s (almost
+     no selling -- clean flow), >=5 buyers; stake up to the
+     1%-of-reserve order cap.
+  V2 same shape from R>=22 SOL but buy share 1.0 and >=16 SOL net
+     inflow, smaller stake.
+  F  filler: 0.012 SOL on ordinary strong-flow coins (R>=6) only until
+     22 distinct coins are traded, so the 20-coin bar is met cheaply
      while breakout slots stay free.
 Exits (all mechanical): take-profit, stop-loss, trailing stop after a
 run, flow-reversal, stale-position and max-hold time exits. At most two
@@ -34,24 +37,24 @@ PARAMS = {
     "flow_window": 180,
     # Vertical breakout: price already up strongly in 180s on heavy net
     # inflow into a curve holding real SOL. Continuation, banked fast.
-    "v_real_min": 14.0, "v_real_max": 83.0, "v_mom_min": 0.30,
-    "v_net_min": 12.0, "v_share600_min": 0.85, "v_buyers_min": 5,
-    "v_age_max": 1200, "v_stake_max": 0.60,
-    "v2_mom_min": 0.20, "v2_net_min": 8.0, "v2_share600_min": 0.95,
-    "v2_buyers_min": 5, "v2_stake_max": 0.35,
+    "v_real_min": 35.0, "v_real_max": 83.0, "v_mom_min": 0.20,
+    "v_net_min": 8.0, "v_share600_min": 0.95, "v_buyers_min": 5,
+    "v_age_max": 1200, "v_stake_max": 0.50,
+    "v2_real_min": 22.0, "v2_mom_min": 0.30, "v2_net_min": 16.0,
+    "v2_share600_min": 1.0, "v2_buyers_min": 5, "v2_stake_max": 0.12,
     # Filler: tiny stakes on ordinary strong-flow coins, only to reach
     # the 20-coin round-trip bar; capped at 3 open so breakouts keep room.
     "f_real_min": 6.0, "f_net_min": 0.5, "f_share_min": 0.58,
-    "f_buyers_min": 5, "f_stake": 0.015, "f_max_distinct": 24,
+    "f_buyers_min": 5, "f_stake": 0.012, "f_max_distinct": 22,
     "max_buyer_share": 0.50,
-    "take_profit": 0.18,
+    "take_profit": 0.22,
     "stop_loss": -0.18,
     "trail_arm": 0.18, "trail_drop": 0.09,
     "max_hold": 600,
     "stale_after": 360, "stale_gain": 0.02,
     "cooldown": 900,
     "max_entries_per_mint": 2,
-    "buy_slippage_bps": 300,
+    "buy_slippage_bps": 150,
     "sell_slippage_bps": 800,
 }
 
@@ -260,7 +263,7 @@ class Strategy:
             share = buy / (buy + sell) if buy + sell > 0 else 0.0
             mom = self.momentum(c, p["flow_window"])
             share600 = 0.0
-            if c.real >= p["v_real_min"] and net >= p["v2_net_min"]:
+            if c.real >= p["v2_real_min"] and net >= min(p["v_net_min"], p["v2_net_min"]):
                 _n6, buy600, sell600, _b6, _m6, _c6, _s6 = self.flow(c, 600)
                 share600 = buy600 / (buy600 + sell600) if buy600 + sell600 > 0 else 0.0
             tier = None
@@ -269,7 +272,7 @@ class Strategy:
                     and share600 >= p["v_share600_min"]
                     and buyers >= p["v_buyers_min"]):
                 tier = ("V", p["v_stake_max"], max_open, 3.0 + mom)
-            elif (c.real >= p["v_real_min"] and age <= p["v_age_max"]
+            elif (c.real >= p["v2_real_min"] and age <= p["v_age_max"]
                     and mom >= p["v2_mom_min"] and net >= p["v2_net_min"]
                     and share600 >= p["v2_share600_min"]
                     and buyers >= p["v2_buyers_min"]):
